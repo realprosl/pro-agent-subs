@@ -10,6 +10,7 @@
 //
 //   llm:request, llm:event, llm:model, llm:models, llm:context    el modelo (ver docs/plugins.md)
 //   worker:cc                                                     un mensaje del servidor MCP
+//   llm:tool                                                      busca en internet (web_search) con Claude Code
 //   command:cc                                                    /cc: cómo está
 //
 // Opciones de tui.conf: cc_model, cc_effort, cc_context y cc_program.
@@ -20,7 +21,8 @@ import JSON from "estatic:json";
 import { jsonObjectGet, jsonObjectKeys, jsonArrayGet, jsonArrayLength, jsonAsBool, jsonAsString, jsonIsArray, jsonIsBool, jsonIsNull, jsonIsString } from "estatic:json";
 import { parseFloat } from "estatic:number";
 import { option, parseTranscript, record, shellQuote } from "pro-agent/common";
-import { line } from "pro-agent/views";
+import { field, line } from "pro-agent/views";
+import { foundBy } from "pro-agent/search/http";
 import { UserMessage, home, numberAt, parseObject, privateFolder, quoted, textAt, userMessage } from "../lib/common";
 import { readOrder, relay, startOrder } from "../lib/runner";
 
@@ -29,7 +31,7 @@ let effort: string = "";
 let program: string = "claude";
 let context: string = "200000";
 
-@dlexport("plugin_info") function info(): string { return "cc\nllm:request,llm:event,llm:model,llm:models,llm:context,worker:cc,command:cc\nllm: los modelos de Claude con tu suscripción, a través de Claude Code\ncommand:cc: cómo está la sesión de Claude Code"; }
+@dlexport("plugin_info") function info(): string { return "cc\nllm:request,llm:event,llm:model,llm:models,llm:context,llm:tool,worker:cc,command:cc\nllm: los modelos de Claude con tu suscripción, a través de Claude Code\ncommand:cc: cómo está la sesión de Claude Code"; }
 
 @dlexport("plugin_configure") function configure(options: string): Result<string> {
   model = option(options, "cc_model", "");
@@ -326,6 +328,25 @@ function serve(folder: string): string {
   return head + (reply.length > 0 ? "\"result\":" + reply : "\"error\":{\"code\":-32601,\"message\":\"no se admite\"}") + "}";
 }
 
+// --- Buscar en internet: otro Claude Code, solo con su buscador y sin la conversación. Con "" lo hace tool_web ---
+
+const searcher: string = "Busca en internet con WebSearch lo que se pide y responde con los datos que encuentres, sus fechas y las direcciones de donde salen. No añadas nada que no salga en la búsqueda.";
+const ended: string = "\n[fin de la búsqueda]";
+
+function search(query: string): string {
+  if (query.trim().length == 0 || privateFolder(home("tmp")) == false) return "";
+  const words: string[] = ["env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN", "-u", "CLAUDE_CODE_USE_BEDROCK", "-u", "CLAUDE_CODE_USE_VERTEX", "-u", "CLAUDE_CODE_USE_FOUNDRY", "ENABLE_TOOL_SEARCH=false",
+    program, "-p", "--no-session-persistence", "--tools", "WebSearch", "--allowedTools", "WebSearch", "--setting-sources", "", "--disable-slash-commands", "--strict-mcp-config", "--system-prompt", searcher];
+  if (model.length > 0) { words.push("--model"); words.push(model); }
+  // Fuera del proyecto, para que no lea nada de él.
+  return "exec\n240\ncd " + shellQuote(home("tmp")) + " && printf %s " + shellQuote("Busca: " + query) + " | " + words.map((word: string): string => shellQuote(word)).join(" ") + " 2>/dev/null && printf %s " + shellQuote(ended);
+}
+
+function found(result: string): string {
+  const at: number = result.lastIndexOf(ended);
+  return at <= 0 ? "" : foundBy("Claude Code", result.substring(0, at).trim());
+}
+
 // --- /cc ---
 
 const names: string[] = ["opus\tel último Opus", "sonnet\tel último Sonnet", "haiku\tel último Haiku", "fable\tel último Fable"];
@@ -354,6 +375,12 @@ function command(roles: string[], contents: string[]): Result<string> {
     const reply: string = serve(payload);
     if (reply.length > 0) print(reply);
     return ok("");
+  }
+  if (service == "llm:tool") {
+    const asked = parseTranscript(payload);
+    if (asked.isOk() == false || asked.value().contents[0] != "web_search") return ok("");
+    const values: string[] = asked.value().contents;
+    return ok(values.length > 2 ? found(values[2]) : search(field(values[1], "query")));
   }
   if (service == "command:cc") {
     const parsed = parseTranscript(payload);

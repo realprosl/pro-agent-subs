@@ -2,6 +2,7 @@
 // abierto: https://developers.openai.com/siwc/token-sharing-open-source
 //
 //   llm:request, llm:event, llm:model, llm:models, llm:context    el modelo (ver docs/plugins.md)
+//   llm:tool                                                      busca en internet (web_search) con OpenAI
 //   command:chatgpt                                               /chatgpt: entrar, salir, cómo está
 //
 // Opciones de tui.conf: chatgpt_model, chatgpt_effort (low, medium, high…) y chatgpt_context.
@@ -11,7 +12,8 @@ import process from "estatic:process";
 import { jsonObjectGet, jsonArrayGet, jsonArrayLength, jsonIsArray, jsonIsObject } from "estatic:json";
 import { parseInt, parseFloat } from "estatic:number";
 import { option, parseTranscript, record, shellQuote } from "pro-agent/common";
-import { line } from "pro-agent/views";
+import { field, line } from "pro-agent/views";
+import { Answer, foundBy, post, received } from "pro-agent/search/http";
 import { UserMessage, home, numberAt, parseObject, privateFolder, quoted, readText, textAt, userMessage, writePrivate } from "../lib/common";
 import { accessToken, clearSession, discovery, email, exchange, expireNow, expired, failureOf, finishLogin, finishRefresh, folder, forgetAccount, loginUrl, refresh, revocation, setIssuer, signedIn } from "../lib/session";
 
@@ -20,7 +22,7 @@ let model: string = "";
 let effort: string = "";
 let context: string = "";
 
-@dlexport("plugin_info") function info(): string { return "chatgpt\nllm:request,llm:event,llm:model,llm:models,llm:context,command:chatgpt\nllm: los modelos de OpenAI con tu suscripción de ChatGPT\ncommand:chatgpt: entrar en ChatGPT, salir y ver cómo está"; }
+@dlexport("plugin_info") function info(): string { return "chatgpt\nllm:request,llm:event,llm:model,llm:models,llm:context,llm:tool,command:chatgpt\nllm: los modelos de OpenAI con tu suscripción de ChatGPT\ncommand:chatgpt: entrar en ChatGPT, salir y ver cómo está"; }
 
 @dlexport("plugin_configure") function configure(options: string): Result<string> {
   model = option(options, "chatgpt_model", "");
@@ -262,6 +264,41 @@ function event(text: string): string {
   return record("seen", "");
 }
 
+// --- Buscar en internet: OpenAI busca y resume, y dice de dónde sale. Con "" lo hace tool_web ---
+
+const searcher: string = "Busca en internet lo que se pide y responde con los datos que encuentres, sus fechas y sus direcciones. No añadas nada que no salga en la búsqueda.";
+
+function search(query: string): string {
+  if (query.trim().length == 0 || signedIn() == false || expired() || currentModel().length == 0) return "";
+  const order = post("busca", api + "/responses", ["Authorization: Bearer " + accessToken()],
+    "{\"model\":" + quoted(currentModel()) + ",\"stream\":true,\"store\":false,\"instructions\":" + quoted(searcher) + ",\"tools\":[{\"type\":\"web_search\"}],\"tool_choice\":\"required\",\"input\":["
+    + "{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":" + quoted(query) + "}]}]}", 180);
+  return order.isOk() ? order.value() : "";
+}
+
+function found(result: string): string {
+  const got: Answer = received(result);
+  if (got.known == false || got.status != "200") return "";
+  let text: string = "";
+  let ended: boolean = false;
+  const sources: string[] = [];
+  for (const row of got.body.split("\n")) {
+    if (row.startsWith("data:") == false) continue;
+    const parsed = parseObject(row.substring(5).trim());
+    if (parsed.isOk() == false) continue;
+    const root: JsonValue = parsed.value();
+    const kind: string = textAt(root, "type");
+    if (kind == "response.completed") ended = true;
+    if (kind == "response.output_text.delta") text = text + textAt(root, "delta");
+    if (kind != "response.output_text.annotation.added") continue;
+    const cited: JsonValue = jsonObjectGet(root, "annotation");
+    const source: string = textAt(cited, "title") + " " + textAt(cited, "url");
+    if (textAt(cited, "url").length > 0 && sources.includes(source) == false) sources.push(source);
+  }
+  if (ended == false || text.length == 0) return "";
+  return foundBy("ChatGPT", text + (sources.length > 0 ? "\n\nFuentes:\n" + sources.join("\n") : ""));
+}
+
 // --- /chatgpt ---
 
 const usageText: string = "/chatgpt login     entrar con tu cuenta (abre el navegador)\n/chatgpt models    vuelve a pedir los modelos que tienes\n/chatgpt logout    salir\n/chatgpt forget    salir y olvidar también la cuenta\n/model chatgpt     usarlo";
@@ -298,7 +335,7 @@ function login(text: string): Result<string> {
   return ok("callback\n" + numberToString(port) + "\n/auth/callback\nSigue en el navegador: entra en ChatGPT y acepta que pro-agent use tu plan.\nSi no se ha abierto, la dirección está en " + file + "\nSi el navegador está en otro equipo, pega aquí la dirección a la que te lleve: /chatgpt callback http://127.0.0.1…");
 }
 
-function received(query: string): Result<string> {
+function returned(query: string): Result<string> {
   const order = exchange(query);
   rmSync(folder() + "/entrar.url");
   if (order.isOk() == false) return err<string>(order.error());
@@ -333,13 +370,13 @@ function answered(result: string): Result<string> {
 
 function command(roles: string[], contents: string[]): Result<string> {
   const last: number = roles.length - 1;
-  if (roles[last] == "callback") return received(contents[last]);
+  if (roles[last] == "callback") return returned(contents[last]);
   if (roles[last] == "result") return answered(contents[last]);
   const words: string[] = contents[0].split(" ").filter((word: string): boolean => word.length > 0);
   const action: string = words.length > 0 ? words[0] : "";
   if (action.length == 0) return ok("done\n" + status());
   if (action == "login") return login(words.length > 1 ? words[1] : "");
-  if (action == "callback" && words.length > 1 && words[1].includes("?")) return received(words[1].substring(words[1].indexOf("?") + 1));
+  if (action == "callback" && words.length > 1 && words[1].includes("?")) return returned(words[1].substring(words[1].indexOf("?") + 1));
   if (action == "forget") { forgetAccount(); model = ""; return ok("done\nOlvidado en este equipo. Para retirar el permiso: ChatGPT > Ajustes."); }
   if (action != "models" && action != "logout") return err<string>("uso:\n" + usageText);
   if (signedIn() == false) return err<string>("no has entrado: /chatgpt login");
@@ -363,6 +400,12 @@ function command(roles: string[], contents: string[]): Result<string> {
   if (service == "llm:model") return ok(setModel(payload));
   if (service == "llm:models") return ok(models());
   if (service == "llm:context") return ok(contextSize());
+  if (service == "llm:tool") {
+    const asked = parseTranscript(payload);
+    if (asked.isOk() == false || asked.value().contents[0] != "web_search") return ok("");
+    const values: string[] = asked.value().contents;
+    return ok(values.length > 2 ? found(values[2]) : search(field(values[1], "query")));
+  }
   if (service == "command:chatgpt") {
     const parsed = parseTranscript(payload);
     return parsed.isOk() ? command(parsed.value().roles, parsed.value().contents) : err<string>(parsed.error());

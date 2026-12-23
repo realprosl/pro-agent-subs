@@ -49,9 +49,9 @@ def put(path, text):
 
 conf = home + "/test.conf"
 with open(conf, "w") as f:
-    for p in ["llm_openai", "tool_read", "tool_write", "tool_bash", "models", "permissions"]: f.write("plugin %s/build/lib%s.so\n" % (agent, p))
+    for p in ["llm_openai", "tool_read", "tool_write", "tool_bash", "tool_web", "commands", "welcome", "conversation", "prompt", "ask", "choose", "status", "usage", "models", "permissions"]: f.write("plugin %s/build/lib%s.so\n" % (agent, p))
     for p in ["chatgpt", "cc"]: f.write("plugin %s/build/%s.so\n" % (here, p))
-    f.write("option llm_model base-falso\noption llm_base_url http://127.0.0.1:9\noption tool_root .\noption chatgpt_api_url %s/v1\noption chatgpt_auth_url %s\n" % (openai_url, openai_url))
+    f.write("option llm_model base-falso\noption llm_base_url http://127.0.0.1:9\noption tool_root .\noption chatgpt_api_url %s/v1\noption chatgpt_auth_url %s\noption web_url %s/exa\n" % (openai_url, openai_url, openai_url))
 
 env = {k: v for k, v in os.environ.items() if not re.match("CLAUDE|ANTHROPIC|OPENAI", k)}
 env.update(HOME=home, DEEPSEEK_API_KEY="x", TERM="xterm", ANTHROPIC_BASE_URL=claude_url, CLAUDE_CODE_OAUTH_TOKEN="token-suscripcion", ANTHROPIC_API_KEY="clave-de-pago", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
@@ -113,6 +113,10 @@ body = [l for l in lines(openai_log) if l["path"] == "responses"][-1]["body"]
 kinds = [i["type"] for i in body["input"]]
 check("devuelve el razonamiento cifrado delante de su llamada", kinds[-5:] == ["reasoning", "function_call", "function_call", "function_call_output", "function_call_output"] and body["input"][-5]["encrypted_content"] == "SECRETO")
 check("las herramientas van en el formato de Responses", body["tools"][0]["type"] == "function" and "parameters" in body["tools"][0] and body["instructions"].startswith("Eres pro-agent"))
+send(fd, "busca cuándo sale\r"); check("busca con ChatGPT", wait(fd, s, "Oficial https://oa.example/a") and "[buscado con ChatGPT]" in s.text() and "Sale en «enero»" in s.text() and "https://oa.example/a" in s.text(), s)
+sought = [l for l in lines(openai_log) if l["path"] == "responses" and {"type": "web_search"} in l["body"].get("tools", [])][-1]["body"]
+check("y solo manda lo que se busca", len(sought["input"]) == 1 and sought["input"][0]["content"][0]["text"] == "cuándo sale" and "pro-agent" not in sought["instructions"])
+send(fd, "busca rechaza\r"); check("si el plan no lo permite, busca Exa", wait(fd, s, "hallado por Exa") and wait(fd, s, lambda t: "esc cancela ·" not in t.split("╭─")[0][-120:]) and any(l["path"] == "/exa" for l in lines(openai_log)), s)
 def session(**kw):
     text = open(folder + "/session").read()
     for k, v in kw.items(): text = re.sub("(?m)^%s=.*$" % k, "%s=%s" % (k, v), text)
@@ -142,11 +146,14 @@ else:
     send(fd, "hola ñandú\r"); check("contesta", wait(fd, s, "eco: hola ñandú"), s)
     one = sent()[-1]
     check("con la suscripción, no con la clave de pago", one["auth"] == "Bearer token-suscripcion" and one["key"] is None)
-    check("solo con las herramientas de pro-agent", sorted(t["name"] for t in one["body"]["tools"]) == ["mcp__pro__bash", "mcp__pro__read", "mcp__pro__write"])
+    check("solo con las herramientas de pro-agent", sorted(t["name"] for t in one["body"]["tools"]) == ["mcp__pro__" + n for n in ("bash", "read", "web_fetch", "web_search", "write")])
     check("y su prompt", any("Eres pro-agent" in b["text"] for b in one["body"]["system"]))
     check("tokens al pie", wait(fd, s, "↑113 ↓7"), s)
     use = lambda *calls: "usa " + json.dumps(calls)
     send(fd, use(["read", {"path": "a.txt"}], ["read", {"path": "b.txt"}]) + "\r"); check("dos herramientas a la vez, cada una con lo suyo", wait(fd, s, "resultados: contenido de a") and "| contenido de b" in s.text(), s)
+    before = len(sent()); send(fd, use(["web_search", {"query": "algo «ñ»"}]) + "\r"); check("busca con Claude Code", wait(fd, s, "[buscado con Claude Code]", 60), s)
+    wait(fd, s, lambda t: t.count("resultados:") >= 2); asked = [l["body"] for l in sent()[before:] if "Busca: algo «ñ»" in json.dumps(l["body"], ensure_ascii=False)]
+    check("aparte, solo con su buscador y sin la conversación", len(asked) >= 1 and all([t["name"] for t in b["tools"]] in (["WebSearch"], ["web_search"]) and "hola ñandú" not in json.dumps(b, ensure_ascii=False) for b in asked) and all(l["key"] is None for l in sent()[before:]))
     send(fd, use(["write", {"path": "c.txt", "content": "hola"}]) + "\r"); check("los permisos los pide pro-agent", wait(fd, s, "¿Permitir write?") and not os.path.exists(work + "/c.txt"), s)
     send(fd, "y"); check("y al darlo se ejecuta", wait(fd, s, lambda t: os.path.exists(work + "/c.txt") and t.count("resultados:") >= 2), s)
     running = len([p for p in mine() if b"stream-json" in read_proc(p) and b"cc-watch" not in read_proc(p) and b"cc-read" not in read_proc(p)])

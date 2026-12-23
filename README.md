@@ -39,7 +39,16 @@ claude auth login       en otra terminal, una vez
 - Claude Code guarda también sus propias copias de la conversación en `~/.claude/projects`.
 - Es para tu uso personal. Anthropic [no permite](https://code.claude.com/docs/en/legal-and-compliance) que un programa ofrezca su
   inicio de sesión ni que use la suscripción en nombre de otras personas; por eso entras siempre en Claude Code.
-- Probado con Claude Code 2.1.355.
+- Probado con Claude Code 2.1.357.
+
+## Buscar en internet
+
+Con el plugin `tool_web` de pro-agent, `web_search` busca con el modelo que estés usando y gasta de la misma suscripción:
+
+- `chatgpt`: el buscador de OpenAI. Si tu plan o el modelo no lo permiten, busca Exa.
+- `cc`: otro Claude Code, solo con su `WebSearch`. Le llega lo que se busca, no la conversación.
+
+Las páginas (`web_fetch`) las lee Exa.
 
 ## ¿Y Gemini?
 
@@ -72,4 +81,4 @@ Para empezar siempre con uno: `/models default chatgpt/<modelo>` o `/models defa
 de Anthropic (este, con el Claude Code de verdad si está instalado). No se ha probado contra los servicios reales.
 
 `plugins/` son los dos plugins y `lib/` lo que usan: `session.ts` (la cuenta de ChatGPT), `runner.ts` (el proceso de Claude Code)
-y `common.ts`. Hace falta un pro-agent con varios modelos a la vez (22 de diciembre de 2026 o posterior).
+y `common.ts`. Hace falta un pro-agent con el servicio `llm:tool` (el que trae `search/`).
