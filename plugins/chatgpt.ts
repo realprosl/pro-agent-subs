@@ -13,7 +13,7 @@ import { jsonObjectGet, jsonArrayGet, jsonArrayLength, jsonIsArray, jsonIsObject
 import { parseInt, parseFloat } from "estatic:number";
 import { option, parseTranscript, record, shellQuote } from "pro-agent/common";
 import { field, line } from "pro-agent/views";
-import { Answer, foundBy, post, received } from "pro-agent/search/http";
+import { Answer, foundBy, isResting, post, received, rest } from "pro-agent/search/http";
 import { UserMessage, home, numberAt, parseObject, privateFolder, quoted, readText, textAt, userMessage, writePrivate } from "../lib/common";
 import { accessToken, clearSession, discovery, email, exchange, expireNow, expired, failureOf, finishLogin, finishRefresh, folder, forgetAccount, loginUrl, refresh, revocation, setIssuer, signedIn } from "../lib/session";
 
@@ -269,7 +269,7 @@ function event(text: string): string {
 const searcher: string = "Busca en internet lo que se pide y responde con los datos que encuentres, sus fechas y sus direcciones. No añadas nada que no salga en la búsqueda.";
 
 function search(query: string): string {
-  if (query.trim().length == 0 || signedIn() == false || expired() || currentModel().length == 0) return "";
+  if (query.trim().length == 0 || signedIn() == false || expired() || currentModel().length == 0 || isResting(currentModel())) return "";
   const order = post("busca", api + "/responses", ["Authorization: Bearer " + accessToken()],
     "{\"model\":" + quoted(currentModel()) + ",\"stream\":true,\"store\":false,\"instructions\":" + quoted(searcher) + ",\"tools\":[{\"type\":\"web_search\"}],\"tool_choice\":\"required\",\"input\":["
     + "{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":" + quoted(query) + "}]}]}", 180);
@@ -278,7 +278,9 @@ function search(query: string): string {
 
 function found(result: string): string {
   const got: Answer = received(result);
-  if (got.known == false || got.status != "200") return "";
+  if (got.known == false) return "";
+  // Sin permiso o sin plan, un rato con Exa antes de volver a probar.
+  if (got.status != "200") { rest(currentModel(), got); return ""; }
   let text: string = "";
   let ended: boolean = false;
   const sources: string[] = [];

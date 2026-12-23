@@ -117,6 +117,8 @@ send(fd, "busca cuándo sale\r"); check("busca con ChatGPT", wait(fd, s, "Oficia
 sought = [l for l in lines(openai_log) if l["path"] == "responses" and {"type": "web_search"} in l["body"].get("tools", [])][-1]["body"]
 check("y solo manda lo que se busca", len(sought["input"]) == 1 and sought["input"][0]["content"][0]["text"] == "cuándo sale" and "pro-agent" not in sought["instructions"])
 send(fd, "busca rechaza\r"); check("si el plan no lo permite, busca Exa", wait(fd, s, "hallado por Exa") and wait(fd, s, lambda t: "esc cancela ·" not in t.split("╭─")[0][-120:]) and any(l["path"] == "/exa" for l in lines(openai_log)), s)
+tried = len(lines(openai_log)); send(fd, "busca rechaza otra vez\r"); wait(fd, s, lambda t: t.count("hallado por Exa") >= 3); time.sleep(0.5)
+check("y no insiste", not any({"type": "web_search"} in l["body"].get("tools", []) for l in lines(openai_log)[tried:] if l["path"] == "responses") and any(l["path"] == "/exa" for l in lines(openai_log)[tried:]), s)
 def session(**kw):
     text = open(folder + "/session").read()
     for k, v in kw.items(): text = re.sub("(?m)^%s=.*$" % k, "%s=%s" % (k, v), text)
