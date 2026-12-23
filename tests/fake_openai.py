@@ -50,6 +50,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         raw = self.rfile.read(int(self.headers["Content-Length"]))
         if self.path == "/v1/responses": return self.respond(json.loads(raw.decode("utf-8")))
+        if self.path == "/exa": self.note("/exa", json.loads(raw)); return self.answer(200, {"result": {"content": [{"type": "text", "text": "hallado por Exa"}]}})
         q = dict(urllib.parse.parse_qsl(raw.decode())); self.note(self.path, q)
         if self.path == "/revoke": return self.answer(200, b"")
         if self.path != "/api/accounts/oauth/token": return self.answer(404, {})
@@ -70,6 +71,11 @@ class Handler(BaseHTTPRequestHandler):
         if r.get("store") is not False or r.get("stream") is not True or any(k in r for k in BAD): return self.fail(400, "subscription_sharing_unsupported_capability", "store")
         if any(i.get("role") == "system" for i in r["input"]): return self.fail(400, "invalid_request", "input")
         if r["model"] == "gpt-soso" and "reasoning" in r: return self.fail(400, "unsupported_parameter", "reasoning.summary")
+        if {"type": "web_search"} in r.get("tools", []):
+            if "rechaza" in r["input"][0]["content"][0]["text"]: return self.fail(400, "subscription_sharing_unsupported_capability", "tools")
+            note = {"annotation": {"type": "url_citation", "title": "Oficial", "url": "https://oa.example/a"}}
+            ev = [("response.output_text.delta", {"delta": "Sale "}), ("response.output_text.delta", {"delta": "en «enero»"}), ("response.output_text.annotation.added", note), ("response.completed", {"response": {}})]
+            return self.answer(200, "".join("event: %s\ndata: %s\n\n" % (k, json.dumps(dict(v, type=k), ensure_ascii=False)) for k, v in ev).encode(), "text/event-stream")
         waiting = []
         for i in r["input"]:
             if i["type"] == "function_call": json.loads(i["arguments"]); waiting.append(i["call_id"])
@@ -82,6 +88,10 @@ class Handler(BaseHTTPRequestHandler):
         ev = []
         if user == "limite": return self.fail(429, "subscription_sharing_usage_limit_exceeded")
         if user == "a-medias": ev = [("response.output_text.delta", {"delta": "empiezo"}), ("response.failed", {"response": {"error": {"code": "subscription_sharing_usage_limit_exceeded", "message": "x"}}})]
+        elif user.startswith("busca ") and last["type"] == "message":
+            args = json.dumps({"query": user[6:]})
+            ev = [("response.output_item.added", {"output_index": 0, "item": {"type": "function_call", "id": "fc0", "call_id": "call_0", "name": "web_search", "arguments": ""}}),
+                  ("response.function_call_arguments.delta", {"item_id": "fc0", "delta": args})]
         elif user.startswith("lee ") and last["type"] == "message":
             ev = [("response.reasoning_summary_text.delta", {"delta": "pienso"}), ("response.output_item.done", {"output_index": 0, "item": {"type": "reasoning", "id": "rs", "encrypted_content": "SECRETO"}})]
             for n, path in enumerate(user[4:].split()):

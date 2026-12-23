@@ -17,6 +17,9 @@ class Handler(BaseHTTPRequestHandler):
         last = blocks(turns[-1])
         results = [b for b in last if b["type"] == "tool_result"]
         user = [b["text"] for m in turns if m["role"] == "user" for b in blocks(m) if b["type"] == "text"][-1].split("El mensaje de ahora:\n")[-1].strip()
+        if any(t.get("type", "").startswith("web_search") for t in r.get("tools", [])): user = "encontrado «algo»"   # la búsqueda de Claude Code
+        elif user.startswith("Busca: ") and not results:
+            user = "usa " + json.dumps([["WebSearch", {"query": user[7:]}]])
         if user == "largo": return self.answer(400, b'{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 300000 tokens > 200000 maximum"}}')
         ev = [("message_start", {"message": {"id": "msg_%d" % time.time_ns(), "type": "message", "role": "assistant", "model": r["model"], "content": [], "stop_reason": None, "stop_sequence": None,
                "usage": {"input_tokens": 3, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 10, "output_tokens": 1}}})]
@@ -25,7 +28,7 @@ class Handler(BaseHTTPRequestHandler):
             stop = "tool_use"
             for n, (name, args) in enumerate(json.loads(user[4:])):
                 raw = json.dumps(args)
-                ev += [("content_block_start", {"index": n, "content_block": {"type": "tool_use", "id": "toolu_%d_%d" % (time.time_ns(), n), "name": "mcp__pro__" + name, "input": {}}}),
+                ev += [("content_block_start", {"index": n, "content_block": {"type": "tool_use", "id": "toolu_%d_%d" % (time.time_ns(), n), "name": name if name == "WebSearch" else "mcp__pro__" + name, "input": {}}}),
                        ("content_block_delta", {"index": n, "delta": {"type": "input_json_delta", "partial_json": raw[:4]}}), ("content_block_delta", {"index": n, "delta": {"type": "input_json_delta", "partial_json": raw[4:]}}),
                        ("content_block_stop", {"index": n})]
         else:
