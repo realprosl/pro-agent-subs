@@ -332,9 +332,8 @@ function login(text: string): Result<string> {
   if (url.isOk() == false) return err<string>(url.error());
   const file: string = folder() + "/entrar.url";
   writePrivate(file, url.value() + "\n");
-  spawnSync("/bin/sh", ["-c", "{ xdg-open \"$1\" || open \"$1\"; } >/dev/null 2>&1 </dev/null &", "sh", url.value()]);
   stage = "login";
-  return ok("callback\n" + numberToString(port) + "\n/auth/callback\nSigue en el navegador: entra en ChatGPT y acepta que pro-agent use tu plan.\nSi no se ha abierto, la dirección está en " + file + "\nSi el navegador está en otro equipo, pega aquí la dirección a la que te lleve: /chatgpt callback http://127.0.0.1…");
+  return ok("callback\n" + numberToString(port) + "\n/auth/callback\n" + url.value() + "\nSigue en el navegador: entra en ChatGPT y acepta que pro-agent use tu plan.");
 }
 
 function returned(query: string): Result<string> {

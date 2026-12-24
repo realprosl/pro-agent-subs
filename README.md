@@ -18,15 +18,15 @@ suscripción que ya pagas, sin clave de API:
 
 - `/chatgpt` dice cómo está; `/chatgpt models` vuelve a pedir la lista; `/chatgpt logout` sale y anula el permiso en OpenAI;
   `/chatgpt forget` olvida también la cuenta, para entrar con otra.
-- Si el navegador está en otro equipo, acabará en una página de `127.0.0.1` que no carga: copia su dirección y pégala con
-  `/chatgpt callback <dirección>`. Si el puerto 1455 está ocupado, `/chatgpt login 1456`.
+- Desde otro equipo (`pro-agent-server`), la página se abre en el tuyo y al acabar irá a una de `127.0.0.1` que no carga:
+  copia su dirección y pégala donde escribes. También vale `/chatgpt callback <dirección>`. Si el puerto 1455 está ocupado, `/chatgpt login 1456`.
 - Los tokens están en `~/.pro-agent/chatgpt`, que solo puedes leer tú. `bash` no está aislado: podría leerlos una orden que autorices.
 - El límite de cuánto puede gastar pro-agent se pone en ChatGPT > Ajustes > Uso. Al llegar a él se para: nunca pasa a otro pago.
 
 ## Claude
 
 ```
-claude auth login       en otra terminal, una vez
+claude auth login       en otra terminal, una vez (en un servidor, entrando en él con ssh y con el mismo usuario)
 /plugin install realprosl/pro-agent-subs cc
 /model cc               o cc/opus, cc/sonnet, cc/haiku, cc/<nombre completo>
 ```
